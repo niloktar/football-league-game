@@ -2135,28 +2135,44 @@
       source.start();
     }
 
+    // Kullanıcının yüklediği "GOOOOL!" ses dosyası (yaklaşık 2.2 saniye)
+    const goalAudio = new Audio('goal.mp3');
+    goalAudio.preload = 'auto';
+    goalAudio.volume = 0.72;
+
+    function getGoalAudioDurationMs() {
+      if (Number.isFinite(goalAudio.duration) && goalAudio.duration > 0.5) {
+        return Math.round(goalAudio.duration * 1000);
+      }
+      return 2200;
+    }
+
     function playGoalSfx() {
       if (!soundEnabled) return;
       initAudio();
-      // Dengeli taraftar tezahüratı + hafif tını
-      playCrowdCheer(1.85, 0.062);
-      playTone(523.25, 0.22, 'sine', 0.038);
-      setTimeout(() => playTone(659.25, 0.26, 'sine', 0.035), 95);
+      const durSec = getGoalAudioDurationMs() / 1000;
+      playCrowdCheer(durSec + 0.2, 0.055);
 
-      // Coşkulu ama çok yüksek olmayan "Goooool!" bağırışı
-      if ('speechSynthesis' in window) {
-        try {
-          window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance('Goooool!');
-          utter.lang = 'tr-TR';
-          if (cachedTrVoice) utter.voice = cachedTrVoice;
-          utter.volume = 0.50; // Dengeli, kulak tırmalamayan coşkulu ses
-          utter.rate = 0.82;   // Uzatarak "Goooool!" vurgusu
-          utter.pitch = 1.18;  // Coşkulu bağırış tonu
-          window.speechSynthesis.speak(utter);
-        } catch (_) {
-          // Tarayıcı TTS engellerse sessizce geç
+      try {
+        goalAudio.pause();
+        goalAudio.currentTime = 0;
+        const p = goalAudio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            // Tarayıcı dosyayı çalamazsa hafif TTS yedeği
+            if ('speechSynthesis' in window) {
+              window.speechSynthesis.cancel();
+              const utter = new SpeechSynthesisUtterance('Goooool!');
+              utter.lang = 'tr-TR';
+              if (cachedTrVoice) utter.voice = cachedTrVoice;
+              utter.volume = 0.5;
+              utter.rate = 0.82;
+              window.speechSynthesis.speak(utter);
+            }
+          });
         }
+      } catch (_) {
+        // Sessizce geç
       }
     }
 
@@ -2487,6 +2503,7 @@
     let confetti = [];
     let slideParticles = [];
     let weatherParticles = [];
+    let celebrationTeammates = []; // 5. golde yanına koşup sevinen takım arkadaşları
     let strikerCelebrate = 0;
     let celebrateTime = 0;
     let celebrationType = 'armsUp';
@@ -3192,6 +3209,7 @@
       strikerKickProgress = 0;
       confetti = [];
       slideParticles = [];
+      celebrationTeammates = [];
       netRipple.strength = 0;
       crowdExcitement = 0;
       crowdGasp = 0;
@@ -3523,6 +3541,174 @@
       return chosen;
     }
 
+    function spawnCelebrationTeammates(teamKey) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.width / dpr;
+      const h = canvas.height / dpr;
+      const distFactor = getDistanceFactor();
+      const ballStartY = h * (0.715 + Math.min(0.055, distFactor * 0.07));
+      const heroX = w / 2 + playerOffsetX * Math.min(w * 0.66, 260);
+      const heroY = ballStartY + h * 0.055;
+
+      const specs = [
+        { fromSide: -1, offX: -74, offY: -12, num: '7',  skin: '#f5caa8', hair: '#27170e', cheer: 'ŞAMPİYON!' },
+        { fromSide: -1, offX: -42, offY: -32, num: '11', skin: '#c68642', hair: '#18181b', cheer: 'HELAL!' },
+        { fromSide:  1, offX:  48, offY: -28, num: '8',  skin: '#e5b18c', hair: '#5c3317', cheer: 'BRAVO!' },
+        { fromSide:  1, offX:  82, offY:  -6, num: '4',  skin: '#a86b3e', hair: '#09090b', cheer: '5/5!' },
+        { fromSide:  1, offX:  18, offY: -46, num: '6',  skin: '#fbd3b6', hair: '#78350f', cheer: '' }
+      ];
+
+      celebrationTeammates = specs.map((sp, idx) => ({
+        teamKey,
+        x: sp.fromSide < 0 ? -40 - idx * 18 : w + 40 + idx * 18,
+        y: heroY + sp.offY - 25 + (Math.random() - 0.5) * 20,
+        targetX: Math.max(38, Math.min(w - 38, heroX + sp.offX)),
+        targetY: heroY + sp.offY,
+        num: sp.num,
+        skin: sp.skin,
+        hair: sp.hair,
+        cheer: sp.cheer,
+        arrived: false,
+        phase: Math.random() * Math.PI * 2,
+        speed: 250 + idx * 18
+      }));
+    }
+
+    function drawTeammateCelebrator(tm, scale) {
+      const team = TEAM_STATS[tm.teamKey];
+      const jumpY = tm.arrived ? Math.abs(Math.sin(phaseTime * 10 + tm.phase)) * 16 : Math.abs(Math.sin(phaseTime * 14 + tm.phase)) * 5;
+      const runLeg = tm.arrived ? 0 : Math.sin(phaseTime * 16 + tm.phase) * 9;
+      const s = scale * 0.88;
+
+      // Gölge
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(tm.x, tm.y + 42 * s, 22 * s, 6 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(tm.x, tm.y - jumpY);
+      ctx.scale(s, s);
+
+      // Bacaklar
+      ctx.fillStyle = team.skin;
+      ctx.strokeStyle = '#2d1810';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(-14, 10 + runLeg * 0.4, 10, 26, 4);
+      ctx.roundRect(4, 10 - runLeg * 0.4, 10, 26, 4);
+      ctx.fill(); ctx.stroke();
+
+      ctx.fillStyle = team.jersey;
+      ctx.fillRect(-14, 22 + runLeg * 0.4, 10, 12);
+      ctx.fillRect(4, 22 - runLeg * 0.4, 10, 12);
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.ellipse(-9, 38 + runLeg * 0.4, 7.5, 4, 0, 0, Math.PI * 2);
+      ctx.ellipse(9, 38 - runLeg * 0.4, 7.5, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Şort
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.roundRect(-18, -6, 36, 20, 5);
+      ctx.fill(); ctx.stroke();
+
+      // Kollar (Koşarken sallanır, yanına gelince iki kol havada sevinir!)
+      ctx.lineCap = 'round';
+      [-1, 1].forEach((sign) => {
+        const wave = Math.sin(phaseTime * 12 + tm.phase) * 5;
+        const endX = tm.arrived ? sign * 34 : sign * 26;
+        const endY = tm.arrived ? -60 + wave * sign : -18 - sign * runLeg * 1.1;
+
+        ctx.strokeStyle = '#2d1810';
+        ctx.lineWidth = 11.5;
+        ctx.beginPath();
+        ctx.moveTo(sign * 18, -34);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+
+        ctx.strokeStyle = team.skin;
+        ctx.lineWidth = 7.5;
+        ctx.beginPath();
+        ctx.moveTo(sign * 18, -34);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+
+        ctx.strokeStyle = team.jersey;
+        ctx.lineWidth = 9.5;
+        ctx.beginPath();
+        ctx.moveTo(sign * 18, -34);
+        ctx.lineTo((sign * 18 + endX) / 2, (-34 + endY) / 2);
+        ctx.stroke();
+
+        ctx.fillStyle = team.skin;
+        ctx.strokeStyle = '#2d1810';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(endX, endY, 5.2, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+      });
+
+      // Forma
+      ctx.fillStyle = team.jersey;
+      ctx.strokeStyle = '#2d1810';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(-20, -44, 40, 40, 9);
+      ctx.fill(); ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 18px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tm.num, 0, -23);
+
+      // Kafa & Mutlu Yüz
+      ctx.fillStyle = tm.skin;
+      ctx.strokeStyle = '#2d1810';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, -64, 17, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+
+      ctx.fillStyle = tm.hair;
+      ctx.beginPath();
+      ctx.arc(0, -68, 17, Math.PI * 0.92, Math.PI * 2.08);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+
+      // Mutlu gözler & gülümseme (takım arkadaşları oyuncuya ve kameraya gülümser!)
+      ctx.fillStyle = '#1e1b18';
+      ctx.beginPath();
+      ctx.arc(-5.5, -63, 2.2, 0, Math.PI * 2);
+      ctx.arc(5.5, -63, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#3b1f10';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, -58, 5.5, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+
+      ctx.restore();
+
+      // Yanına gelince sevinç balonu
+      if (tm.arrived && tm.cheer) {
+        ctx.save();
+        ctx.font = '900 13px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = '#091325';
+        ctx.lineWidth = 3.5;
+        ctx.strokeText(tm.cheer, tm.x, tm.y - jumpY - 92 * s);
+        ctx.fillStyle = '#ffe048';
+        ctx.fillText(tm.cheer, tm.x, tm.y - jumpY - 92 * s);
+        ctx.restore();
+      }
+    }
+
     function triggerResult(outcome) {
       // outcome: 'goal' | 'saved' | 'miss' | 'wall' | 'timeout'
       gamePhase = outcome === 'goal' ? 'goal' : 'saved';
@@ -3560,14 +3746,26 @@
         const standOriginX = currentTurn === 'red' ? (canvas.width / dpr) * 0.28 : (canvas.width / dpr) * 0.72;
         spawnConfetti(standOriginX, (canvas.height / dpr) * 0.28, 60, currentTurn);
 
-        // 5 gole ulaşan maçı kazanır!
+        // 5. gol atıldığında takım arkadaşları yanına koşup birlikte sevinir!
         if (scores[currentTurn] >= WIN_SCORE) {
           const winner = currentTurn;
+          spawnCelebrationTeammates(winner);
+          spawnConfetti((canvas.width / dpr) / 2, (canvas.height / dpr) * 0.35, 95, winner);
+          const winDelayMs = Math.max(3500, getGoalAudioDurationMs() + 1300);
           roundTimerId = setTimeout(() => {
             showGameOver(winner);
-          }, 1850);
+          }, winDelayMs);
           return;
         }
+
+        // Normal gollerde gol sevinci tam olarak yüklenen "GOOOOL!" sesi kadar sürer (~2.2sn)
+        const goalDurationMs = getGoalAudioDurationMs();
+        roundTimerId = setTimeout(() => {
+          currentTurn = currentTurn === 'red' ? 'blue' : 'red';
+          updateScoreboard();
+          resetRound(false);
+        }, goalDurationMs);
+        return;
       } else {
         // Oyuncu topu kaçırınca üzülme tepkisi başlat
         strikerSad = 1;
@@ -4783,7 +4981,26 @@
         renderBall();
       }
 
-      // 8. FORVET OYUNCU (Arkadan Görünüm + Rastgele Gol Sevinci & Kaçırma Üzüntüsü)
+      // 8. 5. GOLDE KOŞUP GELEN TAKIM ARKADAŞLARI + FORVET OYUNCU
+      if (celebrationTeammates.length > 0) {
+        celebrationTeammates.forEach((tm) => {
+          const dx = tm.targetX - tm.x;
+          const dy = tm.targetY - tm.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 4) {
+            const step = Math.min(dist, tm.speed * dt);
+            tm.x += (dx / dist) * step;
+            tm.y += (dy / dist) * step;
+          } else {
+            tm.arrived = true;
+          }
+          // Forvetin arkasında kalan takım arkadaşlarını önce çiz
+          if (tm.y < ballStartY + h * 0.045) {
+            drawTeammateCelebrator(tm, baseScale);
+          }
+        });
+      }
+
       if (cameraProgress > 0.25) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, (cameraProgress - 0.25) / 0.75);
@@ -4792,6 +5009,14 @@
         const playerScreenY = ballStartY + h * 0.055 - runStep * 0.6;
         drawStrikerBehind(playerScreenX, playerScreenY, baseScale * 1.04, currentTurn, strikerCelebrate, strikerKickProgress, celebrationType, celebrateTime, strikerSad, sadTime);
         ctx.restore();
+      }
+
+      if (celebrationTeammates.length > 0) {
+        celebrationTeammates.forEach((tm) => {
+          if (tm.y >= ballStartY + h * 0.045) {
+            drawTeammateCelebrator(tm, baseScale);
+          }
+        });
       }
 
       // 8.5 MEVSİMSEL HAVA EFEKTLERİ (Kar, Bahar Çiçekleri, Sonbahar Yaprakları)
