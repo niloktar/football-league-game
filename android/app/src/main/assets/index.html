@@ -2135,44 +2135,71 @@
       source.start();
     }
 
-    // Kullanıcının yüklediği "GOOOOL!" ses dosyası (yaklaşık 2.2 saniye)
+    // Kullanıcının yüklediği "GOOOOL!" ses dosyası (kısık ses + birebir ses süresi kadar sevinç)
     const goalAudio = new Audio('goal.mp3');
     goalAudio.preload = 'auto';
-    goalAudio.volume = 0.72;
+    goalAudio.volume = 0.24;
 
     function getGoalAudioDurationMs() {
-      if (Number.isFinite(goalAudio.duration) && goalAudio.duration > 0.5) {
+      if (Number.isFinite(goalAudio.duration) && goalAudio.duration > 0.4) {
         return Math.round(goalAudio.duration * 1000);
       }
-      return 2200;
+      return 2195;
     }
 
-    function playGoalSfx() {
-      if (!soundEnabled) return;
-      initAudio();
-      const durSec = getGoalAudioDurationMs() / 1000;
-      playCrowdCheer(durSec + 0.2, 0.055);
-
+    function stopGoalAudio() {
       try {
+        goalAudio.onended = null;
         goalAudio.pause();
         goalAudio.currentTime = 0;
+      } catch (_) {}
+    }
+
+    function playGoalSfx(onAudioFinished) {
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        goalAudio.onended = null;
+        if (typeof onAudioFinished === 'function') onAudioFinished();
+      };
+
+      const fallbackMs = getGoalAudioDurationMs();
+      roundTimerId = setTimeout(done, fallbackMs + 60);
+
+      if (!soundEnabled) return;
+      initAudio();
+      playCrowdCheer(fallbackMs / 1000, 0.022);
+
+      try {
+        goalAudio.onended = null;
+        goalAudio.pause();
+        goalAudio.currentTime = 0;
+        goalAudio.volume = 0.24; // Daha kısık, rahatsız etmeyen ses seviyesi
+        goalAudio.onended = () => {
+          if (roundTimerId) {
+            clearTimeout(roundTimerId);
+            roundTimerId = null;
+          }
+          done();
+        };
         const p = goalAudio.play();
         if (p && typeof p.catch === 'function') {
           p.catch(() => {
-            // Tarayıcı dosyayı çalamazsa hafif TTS yedeği
+            goalAudio.onended = null;
             if ('speechSynthesis' in window) {
               window.speechSynthesis.cancel();
               const utter = new SpeechSynthesisUtterance('Goooool!');
               utter.lang = 'tr-TR';
               if (cachedTrVoice) utter.voice = cachedTrVoice;
-              utter.volume = 0.5;
+              utter.volume = 0.24;
               utter.rate = 0.82;
               window.speechSynthesis.speak(utter);
             }
           });
         }
       } catch (_) {
-        // Sessizce geç
+        // Fallback timer devrede kalır
       }
     }
 
@@ -3088,6 +3115,7 @@
     backBtn.addEventListener('click', () => {
       playClickSfx();
       if (roundTimerId) clearTimeout(roundTimerId);
+      stopGoalAudio();
       aiTurnState.active = false;
       gameoverModal.classList.remove('open');
       screenGame.classList.add('hidden');
@@ -3184,6 +3212,7 @@
         clearTimeout(roundTimerId);
         roundTimerId = null;
       }
+      stopGoalAudio();
 
       setupWallForRound();
 
@@ -3570,7 +3599,7 @@
         cheer: sp.cheer,
         arrived: false,
         phase: Math.random() * Math.PI * 2,
-        speed: 250 + idx * 18
+        speed: 375 + idx * 24
       }));
     }
 
@@ -3720,7 +3749,6 @@
         celebrationType = pickRandomCelebration();
         celebrateTime = 0;
         crowdExcitement = 1;
-        playGoalSfx();
         updateScoreboard(true);
         netRipple = {
           x: Math.max(0.08, Math.min(0.92, (ball.x + 1) / 2)),
@@ -3746,25 +3774,24 @@
         const standOriginX = currentTurn === 'red' ? (canvas.width / dpr) * 0.28 : (canvas.width / dpr) * 0.72;
         spawnConfetti(standOriginX, (canvas.height / dpr) * 0.28, 60, currentTurn);
 
-        // 5. gol atıldığında takım arkadaşları yanına koşup birlikte sevinir!
+        // 5. gol atıldığında takım arkadaşları hızla yanına koşup birlikte sevinir;
+        // gol sevinci tam olarak ses süresi kadar sürer ve ses bitince ekran geçer.
         if (scores[currentTurn] >= WIN_SCORE) {
           const winner = currentTurn;
           spawnCelebrationTeammates(winner);
           spawnConfetti((canvas.width / dpr) / 2, (canvas.height / dpr) * 0.35, 95, winner);
-          const winDelayMs = Math.max(3500, getGoalAudioDurationMs() + 1300);
-          roundTimerId = setTimeout(() => {
+          playGoalSfx(() => {
             showGameOver(winner);
-          }, winDelayMs);
+          });
           return;
         }
 
-        // Normal gollerde gol sevinci tam olarak yüklenen "GOOOOL!" sesi kadar sürer (~2.2sn)
-        const goalDurationMs = getGoalAudioDurationMs();
-        roundTimerId = setTimeout(() => {
+        // Normal gollerde de sevinç süresi tam olarak sesin bitişine kilitlenir (~2.19sn)
+        playGoalSfx(() => {
           currentTurn = currentTurn === 'red' ? 'blue' : 'red';
           updateScoreboard();
           resetRound(false);
-        }, goalDurationMs);
+        });
         return;
       } else {
         // Oyuncu topu kaçırınca üzülme tepkisi başlat
