@@ -581,6 +581,52 @@
       background: linear-gradient(90deg, #ffe259, #f59e0b);
     }
 
+    /* Oyuncu İsmi Yazma Alanı */
+    .name-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: min(296px, 86%);
+      background: rgba(6, 14, 29, 0.88);
+      border: 1.5px solid rgba(255, 215, 0, 0.48);
+      border-radius: 13px;
+      padding: 6px 12px;
+      margin-bottom: 10px;
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .name-input-wrap:focus-within {
+      border-color: #ffd700;
+      box-shadow: 0 0 14px rgba(255, 215, 0, 0.28), inset 0 2px 6px rgba(0, 0, 0, 0.45);
+    }
+
+    .name-input-icon {
+      font-size: 14px;
+      opacity: 0.9;
+      pointer-events: none;
+    }
+
+    .player-name-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #fff8cc;
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      user-select: text;
+      -webkit-user-select: text;
+      touch-action: auto;
+    }
+
+    .player-name-input::placeholder {
+      color: rgba(148, 163, 184, 0.72);
+      font-weight: 700;
+    }
+
     /* Mod Seçici (Penaltı / Frikik) */
     .mode-switcher {
       display: flex;
@@ -1714,6 +1760,12 @@
         <div class="select-dot" id="dot-blue"></div>
       </div>
 
+      <!-- Oyuncu İsmi Girişi (Formanın Arkasında Yazar) -->
+      <div class="name-input-wrap">
+        <span class="name-input-icon">✍️</span>
+        <input type="text" id="player-name-input" class="player-name-input" maxlength="11" placeholder="FORMA İSMİNİ YAZ..." autocomplete="off" />
+      </div>
+
       <!-- Penaltı / Frikik Seçici -->
       <div class="mode-switcher">
         <button class="mode-pill-btn active" id="mode-btn-penalty" data-mode="penalty">⚽ PENALTI</button>
@@ -2196,6 +2248,33 @@
       playTone(95, 0.16, 'sine', 0.18, 42);
     }
 
+    // Doğal akşam stadyumu cırcır böceği sesi (hafif ve gerçekçi)
+    function playCricketSfx() {
+      if (!soundEnabled) return;
+      initAudio();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const chirpCount = 3 + Math.floor(Math.random() * 2);
+
+      for (let c = 0; c < chirpCount; c++) {
+        const start = now + c * 0.115;
+        for (let pulse = 0; pulse < 3; pulse++) {
+          const pStart = start + pulse * 0.024;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(4180 + Math.random() * 140, pStart);
+          gain.gain.setValueAtTime(0.0001, pStart);
+          gain.gain.linearRampToValueAtTime(0.022, pStart + 0.006);
+          gain.gain.exponentialRampToValueAtTime(0.0001, pStart + 0.020);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(pStart);
+          osc.stop(pStart + 0.022);
+        }
+      }
+    }
+
     // =========================================================
     // DOM REFERANSLARI
     // =========================================================
@@ -2215,6 +2294,7 @@
     const cardBlue = document.getElementById('card-blue');
     const dotRed = document.getElementById('dot-red');
     const dotBlue = document.getElementById('dot-blue');
+    const playerNameInput = document.getElementById('player-name-input');
     const modeBtnPenalty = document.getElementById('mode-btn-penalty');
     const modeBtnFreekick = document.getElementById('mode-btn-freekick');
     const scoreText = document.getElementById('score-text');
@@ -2345,6 +2425,7 @@
     let activeTeam = 'red';  // Seçim ekranındaki kart
     let playerTeam = 'red';  // Kullanıcının seçtiği takım
     let aiTeam = 'blue';     // Bilgisayarın yönettiği takım
+    let playerName = (localStorage.getItem('fl_player_name') || '').trim().slice(0, 11);
     let currentTurn = 'red';
     let scores = { red: 0, blue: 0 };
     let gamePhase = 'idle'; // 'intro-zoom', 'idle', 'runup', 'shooting', 'goal', 'saved', 'gameover'
@@ -2420,11 +2501,13 @@
     let penaltyTimeLeft = PENALTY_TIME_LIMIT;
     let lastTimerSecond = PENALTY_TIME_LIMIT;
 
-    // Canlı stadyum taraftarları & tezahürat döngüsü
+    // Canlı stadyum taraftarları & tezahürat + cırcır böceği döngüsü
     let stadiumFans = [];
     let crowdExcitement = 0; // 0 = sakin, 1 = coşkulu gol sevinci
     let crowdGasp = 0;       // Kaçan şutta şaşkınlık tepkisi
     let chantTimer = 3.5;    // Periyodik tribün tezahüratı geri sayımı
+    let cricketTimer = 6.5;  // Arada gelen cırcır böceği sesi sayacı
+    let lastScoringTeam = 'red';
 
     function getDistanceLevel() {
       // Penaltıda her 2 golde bir mesafe 1 kademe uzaklaşır (0, 1, 2, 3, 4)
@@ -2679,11 +2762,11 @@
       }
     }
 
-    // Canlı animasyonlu tribün taraftarları oluşturucu
+    // Canlı animasyonlu tribün taraftarları oluşturucu (Sol yarı %100 KIRMIZI, Sağ yarı %100 MAVİ)
     function buildStadiumFans(w) {
       stadiumFans = [];
-      const redPalette = ['#ef4444', '#dc2626', '#f87171', '#ffffff', '#fee2e2'];
-      const bluePalette = ['#2563eb', '#1d4ed8', '#60a5fa', '#ffffff', '#dbeafe'];
+      const redPalette = ['#ef4444', '#dc2626', '#b91c1c', '#f87171', '#ffffff', '#fee2e2'];
+      const bluePalette = ['#2563eb', '#1d4ed8', '#1e40af', '#60a5fa', '#ffffff', '#dbeafe'];
       const skins = ['#f5caa8', '#e5b18c', '#c68642', '#9c6239', '#fbd3b6'];
       const hairs = ['#27170e', '#5c3317', '#18181b', '#78350f', '#92400e'];
 
@@ -2695,23 +2778,24 @@
           const xNorm = x / Math.max(1, w);
           if (xNorm > 0.36 && xNorm < 0.64 && r < 2) continue;
 
-          const isRedFan = xNorm < 0.48 ? Math.random() < 0.82 : (xNorm > 0.52 ? Math.random() < 0.18 : Math.random() < 0.5);
+          // Tribünün sol yarısı tamamen Kırmızı Takım, sağ yarısı tamamen Mavi Takım
+          const isRedFan = xNorm < 0.5;
           const palette = isRedFan ? redPalette : bluePalette;
-          const shirt = Math.random() < 0.08 ? '#facc15' : palette[Math.floor(Math.random() * palette.length)];
+          const shirt = palette[Math.floor(Math.random() * palette.length)];
 
           stadiumFans.push({
             xNorm,
             rowNorm,
-            jitterX: (Math.random() - 0.5) * 4,
+            jitterX: (Math.random() - 0.5) * 3.5,
             shirt,
             team: isRedFan ? 'red' : 'blue',
             skin: skins[Math.floor(Math.random() * skins.length)],
             hair: hairs[Math.floor(Math.random() * hairs.length)],
             phase: Math.random() * Math.PI * 2,
             speed: 0.85 + Math.random() * 0.45,
-            hasFlag: Math.random() < 0.22,
-            hasScarf: Math.random() < 0.26,
-            activeClapper: Math.random() < 0.55
+            hasFlag: Math.random() < 0.24,
+            hasScarf: Math.random() < 0.28,
+            activeClapper: Math.random() < 0.60
           });
         }
       }
@@ -2720,8 +2804,25 @@
     function drawStadiumFans(w, standTop, horizonY) {
       const standH = horizonY - standTop - 16;
       const goalHype = gamePhase === 'goal' ? 1 : crowdExcitement;
+      const celebratingTeam = gamePhase === 'goal' ? currentTurn : lastScoringTeam;
       // Tribünde sürekli gezen Meksika Dalgası (Mexican Wave)
       const waveCenter = ((phaseTime * 0.42) % 1.6) - 0.3;
+
+      // Sol tribün Kırmızı parıltı / Sağ tribün Mavi parıltı (gol atan taraf parlar!)
+      const redGlowAlpha = goalHype > 0.1 && celebratingTeam === 'red' ? 0.34 * goalHype : 0.10;
+      const blueGlowAlpha = goalHype > 0.1 && celebratingTeam === 'blue' ? 0.34 * goalHype : 0.10;
+      ctx.fillStyle = `rgba(220, 38, 38, ${redGlowAlpha})`;
+      ctx.fillRect(0, standTop, w / 2, horizonY - standTop - 12);
+      ctx.fillStyle = `rgba(37, 99, 235, ${blueGlowAlpha})`;
+      ctx.fillRect(w / 2, standTop, w / 2, horizonY - standTop - 12);
+
+      // Ortadaki tribün ayırıcı çizgi
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(w / 2, standTop + 8);
+      ctx.lineTo(w / 2, horizonY - 12);
+      ctx.stroke();
 
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
       ctx.lineWidth = 1.5;
@@ -2740,18 +2841,26 @@
         const baseY = standTop + 14 + f.rowNorm * standH + curveDip;
         const s = 0.72 + f.rowNorm * 0.34;
 
+        const isCelebratingSide = goalHype > 0.08 && f.team === celebratingTeam;
+        const isOpposingSide = goalHype > 0.08 && f.team !== celebratingTeam;
+
         // Meksika dalgası etkisi (0 .. 1)
         const waveDist = Math.abs(f.xNorm - waveCenter);
         const mexicanWave = Math.max(0, 1 - waveDist / 0.14);
 
-        const teamBoost = gamePhase === 'goal' && f.team === currentTurn ? 1.4 : 1.0;
-        const rhythmHop = f.activeClapper ? Math.abs(Math.sin(phaseTime * 5.2 * f.speed + f.phase)) * 2.2 : Math.sin(phaseTime * 3.0 + f.phase) * 1.1;
+        const rhythmHop = f.activeClapper
+          ? Math.abs(Math.sin(phaseTime * 5.2 * f.speed + f.phase)) * 2.2
+          : Math.sin(phaseTime * 3.0 + f.phase) * 1.1;
 
         let bounce = rhythmHop + mexicanWave * 5.2;
-        if (goalHype > 0.05) {
-          bounce = Math.abs(Math.sin(phaseTime * 11 * f.speed + f.phase)) * 8.5 * goalHype * teamBoost;
+        if (isCelebratingSide) {
+          // Gol atan takımın taraftarları çılgınca zıplar!
+          bounce = Math.abs(Math.sin(phaseTime * 11.5 * f.speed + f.phase)) * 10.5 * goalHype;
+        } else if (isOpposingSide) {
+          // Gol yiyen takımın taraftarları sessizce çöker
+          bounce = -1.6 * goalHype;
         } else if (crowdGasp > 0.05) {
-          bounce = crowdGasp * 3.5;
+          bounce = crowdGasp * 3.2;
         }
 
         const fy = baseY - bounce;
@@ -2762,26 +2871,29 @@
         ctx.roundRect(fx - 4.4 * s, fy - 4.5 * s, 8.8 * s, 8.5 * s, 2.5 * s);
         ctx.fill();
 
-        // Kollar: Golde, Meksika dalgasında, şaşkınlıkta veya ritmik tezahüratta havada!
-        const armsRaised = goalHype > 0.2 || mexicanWave > 0.35 || crowdGasp > 0.25 || (f.activeClapper && Math.sin(phaseTime * 5.2 + f.phase) > 0.45);
+        // Kollar: Gol atan taraf coşkuyla havaya kaldırır, diğer taraf üzülür!
+        const armsRaised =
+          isCelebratingSide ||
+          (!isOpposingSide && (mexicanWave > 0.35 || crowdGasp > 0.25 || (f.activeClapper && Math.sin(phaseTime * 5.2 + f.phase) > 0.45)));
+
         if (armsRaised) {
           ctx.strokeStyle = f.shirt;
           ctx.lineWidth = 2.1 * s;
           ctx.lineCap = 'round';
-          const wave = Math.sin(phaseTime * 13 + f.phase) * 2.5 * s;
+          const wave = Math.sin(phaseTime * (isCelebratingSide ? 15 : 11) + f.phase) * 2.8 * s;
           ctx.beginPath();
           ctx.moveTo(fx - 3.6 * s, fy - 3 * s);
-          ctx.lineTo(fx - 6.8 * s, fy - 10.8 * s + wave);
+          ctx.lineTo(fx - 6.8 * s, fy - 11.2 * s + wave);
           ctx.moveTo(fx + 3.6 * s, fy - 3 * s);
-          ctx.lineTo(fx + 6.8 * s, fy - 10.8 * s - wave);
+          ctx.lineTo(fx + 6.8 * s, fy - 11.2 * s - wave);
           ctx.stroke();
 
-          if (f.hasScarf && (goalHype > 0.2 || mexicanWave > 0.35)) {
-            ctx.strokeStyle = f.team === 'red' ? '#facc15' : '#ffffff';
-            ctx.lineWidth = 2.4 * s;
+          if (f.hasScarf && (isCelebratingSide || mexicanWave > 0.35)) {
+            ctx.strokeStyle = f.team === 'red' ? '#facc15' : '#93c5fd';
+            ctx.lineWidth = 2.5 * s;
             ctx.beginPath();
-            ctx.moveTo(fx - 6.8 * s, fy - 10.8 * s + wave);
-            ctx.lineTo(fx + 6.8 * s, fy - 10.8 * s - wave);
+            ctx.moveTo(fx - 6.8 * s, fy - 11.2 * s + wave);
+            ctx.lineTo(fx + 6.8 * s, fy - 11.2 * s - wave);
             ctx.stroke();
           }
         }
@@ -2797,36 +2909,49 @@
         ctx.arc(fx, fy - 8.4 * s, 3.2 * s, Math.PI, Math.PI * 2);
         ctx.fill();
 
-        // Sallanan Taraftar Bayrakları
+        // Sallanan Taraftar Bayrakları (Gol atan taraf hızla sallar, yiyen taraf indirir)
         if (f.hasFlag) {
-          const flagWave = Math.sin(phaseTime * (goalHype > 0.2 ? 14 : 6.5) + f.phase) * 4.5 * s;
+          const flagSpeed = isCelebratingSide ? 16 : isOpposingSide ? 1.5 : 6.5;
+          const flagAmp = isCelebratingSide ? 5.8 : isOpposingSide ? 1.2 : 4.2;
+          const flagTop = isOpposingSide ? 12 : 18;
+          const flagWave = Math.sin(phaseTime * flagSpeed + f.phase) * flagAmp * s;
           ctx.strokeStyle = '#e2e8f0';
           ctx.lineWidth = 1.2 * s;
           ctx.beginPath();
           ctx.moveTo(fx + 4.5 * s, fy - 2 * s);
-          ctx.lineTo(fx + 5.5 * s + flagWave * 0.4, fy - 17.5 * s);
+          ctx.lineTo(fx + 5.5 * s + flagWave * 0.4, fy - flagTop * s);
           ctx.stroke();
 
           ctx.fillStyle = f.team === 'red' ? '#ef4444' : '#3b82f6';
           ctx.beginPath();
-          ctx.moveTo(fx + 5.5 * s + flagWave * 0.4, fy - 17.5 * s);
-          ctx.lineTo(fx + 15 * s + flagWave, fy - 14.5 * s);
-          ctx.lineTo(fx + 5.2 * s + flagWave * 0.3, fy - 11.5 * s);
+          ctx.moveTo(fx + 5.5 * s + flagWave * 0.4, fy - flagTop * s);
+          ctx.lineTo(fx + 15.5 * s + flagWave, fy - (flagTop - 3) * s);
+          ctx.lineTo(fx + 5.2 * s + flagWave * 0.3, fy - (flagTop - 6) * s);
           ctx.closePath();
           ctx.fill();
         }
       }
 
-      // Tribün fotoğraf makinesi flaşları (golde sık, normalde ara sıra)
-      const flashCount = goalHype > 0.35 ? 6 : 1;
-      for (let k = 0; k < flashCount; k++) {
-        const flashSeed = Math.floor(phaseTime * (goalHype > 0.35 ? 11 : 2.5)) * 19 + k * 37;
-        const rx = ((Math.sin(flashSeed * 12.9898) * 43758.5453) % 1 + 1) % 1;
-        const ry = ((Math.sin(flashSeed * 78.233) * 43758.5453) % 1 + 1) % 1;
-        ctx.fillStyle = goalHype > 0.35 ? 'rgba(255, 255, 255, 0.88)' : 'rgba(255, 255, 255, 0.45)';
-        ctx.beginPath();
-        ctx.arc(rx * w, standTop + 14 + ry * standH, 3.0, 0, Math.PI * 2);
-        ctx.fill();
+      // Gol atan takımın tribününde takım renginde flaş/meşale parıltıları!
+      if (goalHype > 0.25) {
+        const minX = celebratingTeam === 'red' ? 0.03 : 0.53;
+        const flareColor = celebratingTeam === 'red' ? 'rgba(254, 202, 202, 0.92)' : 'rgba(191, 219, 254, 0.92)';
+        const ringColor = celebratingTeam === 'red' ? 'rgba(239, 68, 68, 0.65)' : 'rgba(59, 130, 246, 0.65)';
+        for (let k = 0; k < 7; k++) {
+          const flashSeed = Math.floor(phaseTime * 11) * 19 + k * 37;
+          const rx = minX + (((Math.sin(flashSeed * 12.9898) * 43758.5453) % 1 + 1) % 1) * 0.44;
+          const ry = ((Math.sin(flashSeed * 78.233) * 43758.5453) % 1 + 1) % 1;
+          const px = rx * w;
+          const py = standTop + 14 + ry * standH;
+          ctx.fillStyle = ringColor;
+          ctx.beginPath();
+          ctx.arc(px, py, 7.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = flareColor;
+          ctx.beginPath();
+          ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
@@ -2839,6 +2964,11 @@
       buildStadiumFans(container.clientWidth);
     }
     window.addEventListener('resize', resizeCanvas);
+    playerNameInput.value = playerName;
+    playerNameInput.addEventListener('input', () => {
+      playerName = playerNameInput.value.toLocaleUpperCase('tr-TR').trim().slice(0, 11);
+      localStorage.setItem('fl_player_name', playerName);
+    });
     initWeatherParticles();
     resizeCanvas();
     syncSettingsUI();
@@ -2978,7 +3108,7 @@
       }
 
       const isRed = currentTurn === 'red';
-      const who = isPlayerTurn() ? 'SEN' : 'BİLGİSAYAR';
+      const who = isPlayerTurn() ? (playerName || 'SEN') : 'BİLGİSAYAR';
       turnIndicator.textContent = `SIRA: ${who} (${TEAM_STATS[currentTurn].name})`;
       turnIndicator.classList.toggle('blue-turn', !isRed);
       shieldRed.classList.toggle('active-turn', isRed);
@@ -3227,6 +3357,7 @@
     }
 
     window.addEventListener('keydown', (e) => {
+      if (document.activeElement === playerNameInput) return;
       if (settingsOpen || screenGame.classList.contains('hidden')) return;
       if (controlMode !== 'pc') return;
 
@@ -3344,9 +3475,14 @@
       }
     }
 
-    function spawnConfetti(cx, cy, count = 48) {
+    function spawnConfetti(cx, cy, count = 48, teamKey = null) {
       confetti = [];
-      const palette = ['#ffd700', '#fff394', '#ef4444', '#3b82f6', '#ffffff', '#fb923c'];
+      const palette =
+        teamKey === 'red'
+          ? ['#ef4444', '#dc2626', '#ffd700', '#fff394', '#ffffff', '#fb7185']
+          : teamKey === 'blue'
+            ? ['#2563eb', '#3b82f6', '#38bdf8', '#ffd700', '#ffffff', '#93c5fd']
+            : ['#ffd700', '#fff394', '#ef4444', '#3b82f6', '#ffffff', '#fb923c'];
       for (let i = 0; i < count; i++) {
         const angle = Math.random() * Math.PI * 2;
         const speed = 2.2 + Math.random() * 5.8;
@@ -3394,6 +3530,7 @@
 
       if (outcome === 'goal') {
         scores[currentTurn]++;
+        lastScoringTeam = currentTurn;
         celebrationType = pickRandomCelebration();
         celebrateTime = 0;
         crowdExcitement = 1;
@@ -3405,15 +3542,23 @@
           strength: 1
         };
 
-        ribbonMain.setAttribute('fill', 'url(#ribbonRed)');
-        ribbonTailL.setAttribute('fill', '#7f0919');
-        ribbonTailR.setAttribute('fill', '#7f0919');
+        // Gol kurdelesi ve konfetiler gol atan takımın renginde!
+        if (currentTurn === 'red') {
+          ribbonMain.setAttribute('fill', 'url(#ribbonRed)');
+          ribbonTailL.setAttribute('fill', '#7f0919');
+          ribbonTailR.setAttribute('fill', '#7f0919');
+        } else {
+          ribbonMain.setAttribute('fill', 'url(#ribbonBlue)');
+          ribbonTailL.setAttribute('fill', '#172554');
+          ribbonTailR.setAttribute('fill', '#172554');
+        }
         ribbonLabel.textContent = 'GOL!';
         ribbonLabel.setAttribute('font-size', '60');
         goalBanner.classList.add('show', 'is-goal');
 
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        spawnConfetti(canvas.width / dpr / 2, canvas.height / dpr * 0.30, 50);
+        const standOriginX = currentTurn === 'red' ? (canvas.width / dpr) * 0.28 : (canvas.width / dpr) * 0.72;
+        spawnConfetti(standOriginX, (canvas.height / dpr) * 0.28, 60, currentTurn);
 
         // 5 gole ulaşan maçı kazanır!
         if (scores[currentTurn] >= WIN_SCORE) {
@@ -4129,11 +4274,22 @@
       ctx.quadraticCurveTo(0, -43, 10, -49);
       ctx.stroke();
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 24px "Segoe UI", sans-serif';
+      // Forma arkasında oyuncu ismi (kullanıcının yazdığı isim)
+      const backName = teamKey === playerTeam ? (playerName || 'SEN') : 'CPU';
+      const nameFontSize = backName.length > 8 ? 6.6 : backName.length > 6 ? 7.6 : 8.8;
+      ctx.font = `900 ${nameFontSize}px "Segoe UI", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(team.number, 0, -25);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.strokeText(backName, 0, -39);
+      ctx.fillStyle = '#fff8cc';
+      ctx.fillText(backName, 0, -39);
+
+      // Sırt Numarası
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 20px "Segoe UI", sans-serif';
+      ctx.fillText(team.number, 0, -21);
 
       ctx.fillStyle = team.skin;
       ctx.strokeStyle = '#2d1810';
@@ -4305,7 +4461,7 @@
         playerOffsetX = freekickBallX - 0.22 + aimX * 0.14;
       }
 
-      // Periyodik canlı tribün tezahürat sesleri (maç ekranındayken)
+      // Periyodik canlı tribün tezahürat sesleri & arada cırcır böceği sesi
       if (!screenGame.classList.contains('hidden') && !settingsOpen && gamePhase !== 'gameover') {
         chantTimer -= dt;
         if (chantTimer <= 0) {
@@ -4313,6 +4469,14 @@
             playStadiumChantPulse();
           }
           chantTimer = 7.5 + Math.random() * 4.0;
+        }
+
+        cricketTimer -= dt;
+        if (cricketTimer <= 0) {
+          if (gamePhase !== 'goal') {
+            playCricketSfx();
+          }
+          cricketTimer = 8.5 + Math.random() * 6.5;
         }
       }
 
@@ -4471,11 +4635,14 @@
       ctx.fillRect(w / 2 - boardW / 2, standTop + 16, boardW, boardH);
       ctx.strokeRect(w / 2 - boardW / 2, standTop + 16, boardW, boardH);
 
-      ctx.fillStyle = '#0f2544';
-      ctx.fillRect(0, horizonY - 12, w, 12);
-      ctx.fillStyle = season.snow ? 'rgba(224, 242, 254, 0.55)' : 'rgba(255, 215, 0, 0.25)';
-      for (let rx = 8; rx < w; rx += 56) {
-        ctx.fillRect(rx, horizonY - 9, 34, 6);
+      // Saha kenarı reklam & takım renkli tribün şeritleri (Sol Kırmızı, Sağ Mavi)
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillRect(0, horizonY - 12, w / 2, 12);
+      ctx.fillStyle = '#1e3a8a';
+      ctx.fillRect(w / 2, horizonY - 12, w / 2, 12);
+      ctx.fillStyle = season.snow ? 'rgba(224, 242, 254, 0.7)' : 'rgba(255, 215, 0, 0.45)';
+      for (let rx = 8; rx < w; rx += 52) {
+        ctx.fillRect(rx, horizonY - 8, 30, 4);
       }
 
       // 2. MEVSİME GÖRE ÇİM SAHA
