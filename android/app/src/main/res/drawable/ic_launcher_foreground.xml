@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Altın Futbol Topu -->
+    <path
+        android:fillColor="#ffd038"
+        android:strokeColor="#241502"
+        android:strokeWidth="2.5"
+        android:pathData="M54,54m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0" />
+    <!-- Merkez Beşgen -->
+    <path
+        android:fillColor="#6b4202"
+        android:pathData="M54,44 L63,51 L59.5,61 L48.5,61 L45,51 Z" />
+    <!-- Panel Çizgileri -->
+    <path
+        android:strokeColor="#241502"
+        android:strokeWidth="1.8"
+        android:pathData="M54,44 L54,31 M63,51 L75,47 M59.5,61 L67,72 M48.5,61 L41,72 M45,51 L33,47" />
+    <!-- Üst Altın Yıldız -->
+    <path
+        android:fillColor="#fff394"
+        android:pathData="M54,18 L56,23 L61.5,23 L57,26.5 L58.8,31.5 L54,28.5 L49.2,31.5 L51,26.5 L46.5,23 L52,23 Z" />
+</vector>
